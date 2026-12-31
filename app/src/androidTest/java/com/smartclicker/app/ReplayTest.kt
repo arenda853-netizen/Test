@@ -258,7 +258,14 @@ class ReplayTest {
         seen.clear()
 
         val dev = touchDevice
-        fun ev(type: Int, code: Int, value: Int) = shell("sendevent $dev $type $code $value")
+        fun ev(type: Int, code: Int, value: Int) {
+            val io = automation.executeShellCommandRwe("sendevent $dev $type $code $value")
+            io[1].close()
+            val out = ParcelFileDescriptor.AutoCloseInputStream(io[0]).use { String(it.readBytes()) }
+            val err = ParcelFileDescriptor.AutoCloseInputStream(io[2]).use { String(it.readBytes()) }
+            if ((out + err).isNotBlank()) Log.e("ReplayTest", "sendevent: $out $err")
+        }
+        Log.i("ReplayTest", "touch device $dev")
         fun frame() = ev(0, 0, 0)
         fun finger(slot: Int, id: Int, x: Int, y: Int) {
             ev(3, 47, slot); ev(3, 57, id); ev(3, 53, x); ev(3, 54, y)

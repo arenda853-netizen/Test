@@ -117,18 +117,20 @@ class LiveTouchReader(
         }.onFailure { Logger.e(Constants.TAG, "Live recording failed", it) }
     }
 
-    private fun parse(dump: String): List<Device> =
-        dump.split(Regex("(?=add device \\d+:)")).mapNotNull { block ->
+    /** Сенсоры с мультитачем; если есть помеченные как «экранные», берём только их */
+    private fun parse(dump: String): List<Device> {
+        val found = dump.split(Regex("(?=add device \\d+:)")).mapNotNull { block ->
             val path = Regex("add device \\d+: (\\S+)").find(block)?.groupValues?.get(1)
                 ?: return@mapNotNull null
-            if ("INPUT_PROP_DIRECT" !in block) return@mapNotNull null
             fun range(axis: String): Pair<Int, Int>? =
                 Regex("$axis\\s*:.*?min (-?\\d+), max (-?\\d+)").find(block)
                     ?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
             val x = range("ABS_MT_POSITION_X") ?: return@mapNotNull null
             val y = range("ABS_MT_POSITION_Y") ?: return@mapNotNull null
-            Device(path, x.first, x.second, y.first, y.second)
+            ("INPUT_PROP_DIRECT" in block) to Device(path, x.first, x.second, y.first, y.second)
         }
+        return found.filter { it.first }.ifEmpty { found }.map { it.second }
+    }
 
     private fun read(device: Device, pipe: ParcelFileDescriptor, size: Int, current: Int) = thread(isDaemon = true) {
         var slot = 0
