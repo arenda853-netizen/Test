@@ -35,6 +35,7 @@ import com.smartclicker.app.domain.state.RecordingState
 import com.smartclicker.app.overlay.OverlayActions
 import com.smartclicker.app.service.FloatingOverlayService
 import com.smartclicker.app.service.SmartClickerAccessibilityService
+import com.smartclicker.app.utils.Constants
 import kotlinx.coroutines.launch
 
 private fun accessibilityEnabled(context: Context): Boolean {
@@ -116,6 +117,15 @@ fun MainScreen(repository: ScriptRepository) {
                         onClick = { FloatingOverlayService.stop(context) }
                     ) { Text(stringResource(R.string.hide_panel)) }
                     Text(stringResource(R.string.how_to), style = MaterialTheme.typography.bodySmall)
+                    val prefs = remember { context.getSharedPreferences(Constants.STATE_PREFS, Context.MODE_PRIVATE) }
+                    var forward by remember { mutableStateOf(prefs.getBoolean(Constants.KEY_FORWARD, false)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(forward, {
+                            forward = it
+                            prefs.edit().putBoolean(Constants.KEY_FORWARD, it).apply()
+                        })
+                        Text(stringResource(R.string.forward_touches), Modifier.padding(start = 12.dp))
+                    }
                 }
                 if (scripts.isEmpty()) item { Text(stringResource(R.string.scripts_empty)) }
                 items(scripts, key = { it.id }) { script ->
@@ -158,7 +168,7 @@ fun MainScreen(repository: ScriptRepository) {
                     TextButton(enabled = name.isNotBlank(), onClick = {
                         scope.launch {
                             repository.saveScript(
-                                name.trim(), null, finished.script, emptyList(), 1000, 0, ScaleMode.EXACT
+                                name.trim(), null, finished.script, emptyList(), 5, 0, ScaleMode.EXACT
                             )
                             done()
                         }

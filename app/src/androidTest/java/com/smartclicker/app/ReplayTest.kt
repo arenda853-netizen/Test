@@ -3,7 +3,9 @@ package com.smartclicker.app
 import android.app.UiAutomation
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import androidx.test.core.app.ActivityScenario
@@ -131,6 +133,91 @@ class ReplayTest {
             event(GestureType.POINTER_UP, 1, 500f, 1200f, 700),
             event(GestureType.UP, 0, 500f, 800f, 900))), 3500)
         assertTrue("второй палец не появился: $seen", seen.any { it.pointers == 2 })
+    }
+
+    /** Палец 1 держит и двигает «джойстик», палец 2 в это время жмёт кнопку 15 раз */
+    private fun joystickWithTaps(): List<GestureEvent> {
+        val list = mutableListOf(event(GestureType.DOWN, 0, 250f, 1400f, 0))
+        for (t in 20L..6000L step 20) {
+            // первую секунду стик удерживается на месте
+            val x = if (t <= 1000) 250f else 250f + 150f * sin((t - 1000) / 400.0).toFloat()
+            list.add(event(GestureType.MOVE, 0, x, 1400f, t))
+        }
+        list.add(event(GestureType.UP, 0, list.last().x, 1400f, 6010))
+        for (i in 0 until 15) {
+            val t = 200L + i * 350
+            list.add(event(GestureType.POINTER_DOWN, 1, 800f, 900f, t))
+            list.add(event(GestureType.POINTER_UP, 1, 800f, 900f, t + 100))
+        }
+        return list.sortedBy { it.timeMs }
+    }
+
+    @Test
+    fun allTapsHappenWhileJoystickIsHeld() = withProbe {
+        replay(script(joystickWithTaps()), 11_000)
+        val list = seen.toList()
+        assertEquals("стик нажат один раз: $list", 1, list.count { it.action == MotionEvent.ACTION_DOWN })
+        assertEquals("стик отпущен один раз", 1, list.count { it.action == MotionEvent.ACTION_UP })
+        assertEquals("все нажатия вторым пальцем", 15, list.count { it.action == MotionEvent.ACTION_POINTER_DOWN })
+        assertEquals(15, list.count { it.action == MotionEvent.ACTION_POINTER_UP })
+        assertEquals(0, list.count { it.action == MotionEvent.ACTION_CANCEL })
+    }
+
+    @Test
+    fun stopReleasesHeldFinger() = withProbe {
+        replay(script(joystickWithTaps()), 2500)
+        Thread.sleep(500)
+        val last = seen.last().action
+        assertTrue("палец остался нажат: ${seen.takeLast(5)}",
+            last == MotionEvent.ACTION_UP || last == MotionEvent.ACTION_CANCEL)
+    }
+
+    /** Запись двух пальцев через оверлей: 8 нажатий подряд во время удержания */
+    @Test
+    fun recordingKeepsEveryTouch() = withProbe {
+        val recorder = GestureRecorder(NormalizeEventsUseCase(), CalculateDurationUseCase())
+        val m = context.resources.displayMetrics
+        lateinit var overlay: FloatingWindowManager
+        instr.runOnMainSync {
+            overlay = FloatingWindowManager(context) { recorder.onTouchEvent(it) }
+            overlay.show()
+            recorder.start(m.widthPixels, m.heightPixels, m.densityDpi, object : GestureRecorder.Listener {
+                override fun onLongRecordingWarning() {}
+                override fun onAutoStop() {}
+            })
+            overlay.applyState(FloatingWindowManager.PanelState.RECORDING)
+        }
+        Thread.sleep(1000)
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, count: Int) {
+            val props = Array(count) { i ->
+                MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER }
+            }
+            val coords = Array(count) { i ->
+                MotionEvent.PointerCoords().apply {
+                    x = if (i == 0) 250f else 800f
+                    y = if (i == 0) 1400f else 900f
+                    pressure = 1f; size = 1f
+                }
+            }
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, count, props, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            assertTrue(automation.injectInputEvent(e, true))
+            e.recycle()
+        }
+        val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        send(MotionEvent.ACTION_DOWN, 1)
+        repeat(8) {
+            Thread.sleep(60)
+            send(MotionEvent.ACTION_POINTER_DOWN or second, 2)
+            Thread.sleep(60)
+            send(MotionEvent.ACTION_POINTER_UP or second, 2)
+        }
+        send(MotionEvent.ACTION_UP, 1)
+        Thread.sleep(500)
+        val recorded = recorder.stop()!!
+        instr.runOnMainSync { overlay.remove() }
+        assertEquals("записано касаний: ${recorded.events}", 9, recorded.gestureCount)
     }
 
     /** Старт повтора в вертикальном положении, «игра» потом уходит в горизонтальное */

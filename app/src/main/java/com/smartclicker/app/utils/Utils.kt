@@ -17,6 +17,7 @@ object Constants {
     const val MAX_STROKES_PER_GESTURE = 10
     const val WATCHDOG_EXTRA_MS = 1000L
     const val STATE_PREFS = "state"
+    const val KEY_FORWARD = "forward_touches"
 }
 
 object Logger {

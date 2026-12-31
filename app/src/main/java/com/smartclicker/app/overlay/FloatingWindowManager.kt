@@ -27,6 +27,7 @@ import com.smartclicker.app.service.SmartClickerAccessibilityService
 import com.smartclicker.app.domain.state.AppState
 import com.smartclicker.app.domain.state.RecordingState
 import com.smartclicker.app.domain.state.ReplayState
+import com.smartclicker.app.utils.Constants
 import com.smartclicker.app.utils.Logger
 import com.smartclicker.app.utils.statusBarHeight
 import com.smartclicker.app.utils.windowManager
@@ -230,7 +231,9 @@ class FloatingWindowManager(
                 val screen = MotionEvent.obtain(event)
                 screen.offsetLocation(event.rawX - event.x, event.rawY - event.y)
                 onRecordingTouch(screen)
-                collect(screen)
+                val forward = context.getSharedPreferences(Constants.STATE_PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(Constants.KEY_FORWARD, false)
+                if (forward) collect(screen)
                 screen.recycle()
             }
             true

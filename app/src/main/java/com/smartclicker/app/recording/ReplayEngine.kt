@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.smartclicker.app.domain.model.GestureEvent
 import com.smartclicker.app.domain.model.GestureType
 import com.smartclicker.app.domain.model.RecordedScript
@@ -24,6 +25,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -60,7 +62,6 @@ class ReplayEngine @Inject constructor(
     )
     private var job: Job? = null
     @Volatile private var paused = false
-    private var gestureNumber = 0
 
     val isRunning: Boolean get() = job?.isActive == true
 
@@ -83,13 +84,12 @@ class ReplayEngine @Inject constructor(
         // Копия сценария в памяти: безопасно к удалению/редактированию в БД
         val snapshot = script.copy(events = script.events.toList())
         paused = false
-        gestureNumber = 0
         AppState.setReplay(ReplayState.Running(scriptId, scriptName))
         job = scope.launch {
             var iteration = 0
             try {
-                val groups = buildGroups(snapshot)
-                if (groups.isEmpty()) {
+                val segments = Timeline.segments(Timeline.fingers(snapshot.events))
+                if (segments.isEmpty()) {
                     listener.onError("empty")
                     return@launch
                 }
@@ -99,7 +99,7 @@ class ReplayEngine @Inject constructor(
                     while (paused) delay(100)
                     iteration++
                     AppState.setIteration(iteration)
-                    playOnce(snapshot, groups, jitterPx, scaleMode, screenSize, onInjecting)
+                    playOnce(snapshot, segments, jitterPx, scaleMode, screenSize, onInjecting)
                     delay(maxOf(loopDelayMs.toLong(), MIN_LOOP_DELAY_MS))
                 }
             } finally {
@@ -138,24 +138,98 @@ class ReplayEngine @Inject constructor(
         Logger.i(Constants.TAG, "Replay stopped by user")
     }
 
+    /** Палец, который сейчас прижат к экрану инжектом */
+    private class Held(var stroke: GestureDescription.StrokeDescription, var x: Float, var y: Float)
+
     private suspend fun playOnce(
         script: RecordedScript,
-        groups: List<List<Stroke>>,
+        segments: List<Segment>,
         jitterPx: Int,
         scaleMode: ScaleMode,
         screenSize: () -> Point,
         onInjecting: (Boolean) -> Unit
     ) {
-        var previousEnd = 0L
-        for (group in groups) {
-            // Паузы между жестами как при записи
-            val groupStart = group.minOf { it.startMs }
-            delay((groupStart - previousEnd).coerceAtLeast(0L))
-            previousEnd = group.maxOf { it.startMs + it.durationMs }
-            while (paused) delay(50)
-            val size = awaitOrientation(script, screenSize)
-            currentCoroutineContext().ensureActive()
-            dispatch(script, group, jitterPx, scaleMode, size, onInjecting)
+        val held = HashMap<Finger, Held>()
+        val jitter = HashMap<Finger, Pair<Float, Float>>()
+        var size = awaitOrientation(script, screenSize)
+        var startedAt = SystemClock.uptimeMillis()
+        var number = 0
+
+        fun map(finger: Finger, t: Long): Pair<Float, Float> {
+            val (x, y) = finger.at(t)
+            val (sx, sy) = coordinateValidator.adaptiveScale(
+                x, y, script.screenWidth, script.screenHeight, size.x, size.y
+            )
+            // Один сдвиг на всё касание, иначе джиттер превращает линию в зигзаг
+            val (dx, dy) = jitter.getOrPut(finger) {
+                if (scaleMode == ScaleMode.JITTER) coordinateValidator.jitter(0f, 0f, jitterPx, Random)
+                else 0f to 0f
+            }
+            return coordinateValidator.clamp(sx + dx, sy + dy, size.x, size.y)
+        }
+
+        try {
+            for (segment in segments) {
+                currentCoroutineContext().ensureActive()
+                if (held.isEmpty()) {
+                    if (paused) {
+                        val pausedAt = SystemClock.uptimeMillis()
+                        while (paused) delay(50)
+                        startedAt += SystemClock.uptimeMillis() - pausedAt
+                    }
+                    // Пауза между касаниями по расписанию записи
+                    delay((startedAt + segment.start - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+                    val before = SystemClock.uptimeMillis()
+                    size = awaitOrientation(script, screenSize)
+                    startedAt += SystemClock.uptimeMillis() - before
+                }
+                val duration = (segment.end - segment.start).coerceAtLeast(1L)
+                val builder = GestureDescription.Builder()
+                val next = HashMap<Finger, Held>()
+                for (finger in segment.fingers.take(Constants.MAX_STROKES_PER_GESTURE)) {
+                    val previous = held[finger]
+                    val path = Path()
+                    var last = if (previous != null) previous.x to previous.y else map(finger, segment.start)
+                    path.moveTo(last.first, last.second)
+                    val times = finger.points.map { it.timeMs }
+                        .filter { it > segment.start && it < segment.end } + segment.end
+                    for (t in times) {
+                        val point = map(finger, t)
+                        if (point != last) path.lineTo(point.first, point.second)
+                        last = point
+                    }
+                    val keep = finger.up > segment.end
+                    val stroke = previous?.stroke?.continueStroke(path, 0, duration, keep)
+                        ?: GestureDescription.StrokeDescription(path, 0, duration, keep).also {
+                            val (x, y) = map(finger, finger.down)
+                            val (ex, ey) = map(finger, finger.up)
+                            Logger.d(
+                                Constants.TAG,
+                                "Gesture #${++number}: points=${finger.points.size}, " +
+                                    "duration=${finger.up - finger.down}, start=($x,$y), end=($ex,$ey)"
+                            )
+                        }
+                    builder.addStroke(stroke)
+                    if (keep) next[finger] = Held(stroke, last.first, last.second)
+                }
+                withContext(Dispatchers.Main) { onInjecting(true) }
+                val ok = inject(builder.build(), duration)
+                held.clear()
+                // При отмене система сама поднимает пальцы: следующий отрезок начнёт их заново
+                if (ok) held.putAll(next)
+                if (held.isEmpty()) withContext(Dispatchers.Main) { onInjecting(false) }
+            }
+        } finally {
+            // «Стоп» посреди удержания: обязательно отпускаем пальцы
+            if (held.isNotEmpty()) withContext(NonCancellable) {
+                val builder = GestureDescription.Builder()
+                held.values.forEach {
+                    val path = Path().apply { moveTo(it.x, it.y) }
+                    builder.addStroke(it.stroke.continueStroke(path, 0, 1, false))
+                }
+                inject(builder.build(), 1)
+            }
+            withContext(NonCancellable + Dispatchers.Main) { onInjecting(false) }
         }
     }
 
@@ -178,123 +252,36 @@ class ReplayEngine @Inject constructor(
         }
     }
 
-    /** DOWN → MOVE* → UP/CANCEL по pointerId; пересекающиеся по времени — в одну группу */
-    private fun buildGroups(script: RecordedScript): List<List<Stroke>> {
-        val open = HashMap<Int, MutableList<GestureEvent>>()
-        val strokes = mutableListOf<Stroke>()
-        fun close(points: List<GestureEvent>) {
-            val start = points.first().timeMs
-            val duration = (points.last().timeMs - start)
-                .coerceIn(Constants.MIN_STROKE_DURATION_MS, MAX_GESTURE_MS)
-            strokes.add(Stroke(points, start, duration))
-        }
-        for (e in script.events) {
-            when (e.type) {
-                GestureType.DOWN, GestureType.POINTER_DOWN -> open[e.pointerId] = mutableListOf(e)
-                GestureType.MOVE -> open[e.pointerId]?.add(e)
-                GestureType.UP, GestureType.POINTER_UP -> open.remove(e.pointerId)?.let {
-                    it.add(e)
-                    close(it)
-                }
-                // CANCEL относится ко всему жесту целиком
-                GestureType.CANCEL -> {
-                    open.values.forEach { close(it) }
-                    open.clear()
-                }
-            }
-        }
-        val groups = mutableListOf<MutableList<Stroke>>()
-        var groupEnd = -1L
-        for (s in strokes.sortedBy { it.startMs }) {
-            val group = groups.lastOrNull()
-            if (group != null && s.startMs < groupEnd && group.size < Constants.MAX_STROKES_PER_GESTURE) {
-                group.add(s)
-                groupEnd = maxOf(groupEnd, s.startMs + s.durationMs)
-            } else {
-                groups.add(mutableListOf(s))
-                groupEnd = s.startMs + s.durationMs
-            }
-        }
-        return groups
-    }
-
-    private class Stroke(val points: List<GestureEvent>, val startMs: Long, val durationMs: Long)
-
-    /** Один GestureDescription на группу; ждём onCompleted/onCancelled */
-    private suspend fun dispatch(
-        script: RecordedScript,
-        group: List<Stroke>,
-        jitterPx: Int,
-        scaleMode: ScaleMode,
-        size: Point,
-        onInjecting: (Boolean) -> Unit
-    ) {
+    /** Отправляет отрезок и ждёт onCompleted/onCancelled. true = выполнен */
+    private suspend fun inject(gesture: GestureDescription, duration: Long): Boolean {
         val service = SmartClickerAccessibilityService.instance ?: run {
             Logger.e(Constants.TAG, "AccessibilityService is null during replay")
-            return
+            return false
         }
-        val builder = GestureDescription.Builder()
-        val base = group.minOf { it.startMs }
-        var total = 0L
-        for (s in group) {
-            // Один сдвиг на весь жест, иначе джиттер превращает линию в зигзаг
-            val (dx, dy) = if (scaleMode == ScaleMode.JITTER) {
-                coordinateValidator.jitter(0f, 0f, jitterPx, Random)
-            } else 0f to 0f
-            val points = s.points.map { e ->
-                val (x, y) = coordinateValidator.adaptiveScale(
-                    e.x, e.y, script.screenWidth, script.screenHeight, size.x, size.y
-                )
-                coordinateValidator.clamp(x + dx, y + dy, size.x, size.y)
-            }
-            val path = Path()
-            path.moveTo(points.first().first, points.first().second)
-            points.drop(1).forEach { path.lineTo(it.first, it.second) }
-            val offset = (s.startMs - base).coerceAtMost(MAX_GESTURE_MS - s.durationMs)
-            builder.addStroke(GestureDescription.StrokeDescription(path, offset, s.durationMs))
-            total = maxOf(total, offset + s.durationMs)
-            Logger.d(
-                Constants.TAG,
-                "Gesture #${++gestureNumber}: points=${points.size}, duration=${s.durationMs}, " +
-                    "start=(${points.first().first},${points.first().second}), " +
-                    "end=(${points.last().first},${points.last().second})"
-            )
-        }
-        val gesture = builder.build()
-
-        withContext(Dispatchers.Main) {
-            try {
-                onInjecting(true)
-                delay(OVERLAY_SETTLE_MS)
-                val done = withTimeoutOrNull(total + Constants.WATCHDOG_EXTRA_MS) {
-                    suspendCancellableCoroutine { cont ->
-                        val callback = object : AccessibilityService.GestureResultCallback() {
-                            override fun onCompleted(g: GestureDescription?) {
-                                if (cont.isActive) cont.resume(true)
-                            }
-                            override fun onCancelled(g: GestureDescription?) {
-                                Logger.w(Constants.TAG, "Gesture cancelled by system")
-                                if (cont.isActive) cont.resume(false)
-                            }
+        return withContext(Dispatchers.Main) {
+            withTimeoutOrNull(duration + Constants.WATCHDOG_EXTRA_MS) {
+                suspendCancellableCoroutine { cont ->
+                    val callback = object : AccessibilityService.GestureResultCallback() {
+                        override fun onCompleted(g: GestureDescription?) {
+                            if (cont.isActive) cont.resume(true)
                         }
-                        if (!service.dispatchGesture(gesture, callback, Handler(Looper.getMainLooper()))) {
-                            Logger.e(Constants.TAG, "dispatchGesture returned false")
+                        override fun onCancelled(g: GestureDescription?) {
+                            Logger.w(Constants.TAG, "Gesture cancelled by system")
                             if (cont.isActive) cont.resume(false)
                         }
                     }
+                    if (!service.dispatchGesture(gesture, callback, Handler(Looper.getMainLooper()))) {
+                        Logger.e(Constants.TAG, "dispatchGesture returned false")
+                        if (cont.isActive) cont.resume(false)
+                    }
                 }
-                if (done == null) Logger.w(Constants.TAG, "Gesture watchdog timeout")
-            } finally {
-                onInjecting(false)
-            }
+            } ?: false.also { Logger.w(Constants.TAG, "Gesture watchdog timeout") }
         }
     }
 
     private companion object {
         const val START_DELAY_MS = 1000L
-        const val MIN_LOOP_DELAY_MS = 300L
-        const val OVERLAY_SETTLE_MS = 50L
+        const val MIN_LOOP_DELAY_MS = 5L
         const val ROTATION_SETTLE_MS = 1500L
-        const val MAX_GESTURE_MS = 59_000L
     }
 }

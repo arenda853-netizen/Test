@@ -1,5 +1,6 @@
 package com.smartclicker.app.recording
 
+import android.os.SystemClock
 import android.view.MotionEvent
 import com.smartclicker.app.domain.model.GestureEvent
 import com.smartclicker.app.domain.model.GestureType
@@ -52,7 +53,7 @@ class GestureRecorder @Inject constructor(
         if (recording) return
         recording = true
         paused = false
-        startMs = System.currentTimeMillis()
+        startMs = SystemClock.uptimeMillis()
         accumulatedPauseMs = 0
         screenWidth = width
         screenHeight = height
@@ -61,7 +62,7 @@ class GestureRecorder @Inject constructor(
         watchdogJob = scope.launch {
             var warned = false
             while (isActive) {
-                val elapsed = System.currentTimeMillis() - startMs - accumulatedPauseMs
+                val elapsed = SystemClock.uptimeMillis() - startMs - accumulatedPauseMs
                 if (!warned && elapsed > Constants.LONG_RECORDING_WARNING_MS) {
                     warned = true
                     listener.onLongRecordingWarning()
@@ -80,14 +81,14 @@ class GestureRecorder @Inject constructor(
     fun pause() {
         if (recording && !paused) {
             paused = true
-            pausedAtMs = System.currentTimeMillis()
+            pausedAtMs = SystemClock.uptimeMillis()
         }
     }
 
     @Synchronized
     fun resume() {
         if (recording && paused) {
-            accumulatedPauseMs += System.currentTimeMillis() - pausedAtMs
+            accumulatedPauseMs += SystemClock.uptimeMillis() - pausedAtMs
             paused = false
         }
     }
@@ -102,7 +103,7 @@ class GestureRecorder @Inject constructor(
             return true
         }
         val action = event.actionMasked
-        val now = System.currentTimeMillis() - startMs - accumulatedPauseMs
+        val now = event.eventTime - startMs - accumulatedPauseMs
 
         when (action) {
             MotionEvent.ACTION_DOWN -> emit(event, 0, GestureType.DOWN, now)
@@ -116,7 +117,7 @@ class GestureRecorder @Inject constructor(
                 // Батчинг исторических точек — не теряем быстрые движения
                 for (h in 0 until event.historySize) {
                     for (i in 0 until event.pointerCount) {
-                        emitHistorical(event, i, h, now)
+                        emitHistorical(event, i, h)
                     }
                 }
                 for (i in 0 until event.pointerCount) {
@@ -141,7 +142,7 @@ class GestureRecorder @Inject constructor(
         )
     }
 
-    private fun emitHistorical(event: MotionEvent, index: Int, h: Int, now: Long) {
+    private fun emitHistorical(event: MotionEvent, index: Int, h: Int) {
         _events.add(
             GestureEvent(
                 type = GestureType.MOVE,
@@ -150,7 +151,7 @@ class GestureRecorder @Inject constructor(
                 y = event.getHistoricalY(index, h),
                 pressure = event.getHistoricalPressure(index, h),
                 size = event.getHistoricalSize(index, h),
-                timeMs = now
+                timeMs = event.getHistoricalEventTime(h) - startMs - accumulatedPauseMs
             )
         )
     }
