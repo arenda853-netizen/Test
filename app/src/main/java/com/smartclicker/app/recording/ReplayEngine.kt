@@ -164,7 +164,12 @@ class ReplayEngine @Inject constructor(
         var logged = false
         while (true) {
             val size = screenSize()
-            if ((size.x > size.y) == (script.screenWidth > script.screenHeight)) return size
+            if ((size.x > size.y) == (script.screenWidth > script.screenHeight)) {
+                if (!logged) return size
+                // Поворот только что случился: система отменяет жест во время анимации
+                delay(ROTATION_SETTLE_MS)
+                return screenSize()
+            }
             if (!logged) {
                 Logger.w(Constants.TAG, "Waiting for ${script.screenWidth}x${script.screenHeight} orientation")
                 logged = true
@@ -289,6 +294,7 @@ class ReplayEngine @Inject constructor(
         const val START_DELAY_MS = 1000L
         const val MIN_LOOP_DELAY_MS = 300L
         const val OVERLAY_SETTLE_MS = 50L
+        const val ROTATION_SETTLE_MS = 1500L
         const val MAX_GESTURE_MS = 59_000L
     }
 }
