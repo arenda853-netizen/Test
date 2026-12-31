@@ -24,4 +24,4 @@ jobs:
           api-level: 34
           arch: x86_64
           profile: pixel_5
-          script: gradle :app:connectedDebugAndroidTest --no-daemon || (adb logcat -d -s ReplayTest SmartClicker TestRunner; exit 1)
+          script: gradle :app:connectedDebugAndroidTest --no-daemon || (adb logcat -d -s ReplayTest SmartClicker TestRunner MotionEventInjector InputDispatcher; exit 1)
