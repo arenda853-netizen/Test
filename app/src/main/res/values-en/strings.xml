@@ -39,7 +39,7 @@
     <string name="recording_active">Recording…</string>
     <string name="recording_paused">Recording paused</string>
     <string name="replay_title">Replay</string>
-    <string name="loop_delay">Delay between loops (ms)</string>
+    <string name="loop_delay">Delay between loops (ms) (min 500)</string>
     <string name="jitter">Random offset, px (0–20)</string>
     <string name="scale_mode">Coordinate mode</string>
     <string name="scale_exact">Exact (1:1)</string>

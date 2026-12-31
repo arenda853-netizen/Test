@@ -39,7 +39,7 @@
     <string name="recording_active">Идёт запись…</string>
     <string name="recording_paused">Запись на паузе</string>
     <string name="replay_title">Повтор</string>
-    <string name="loop_delay">Задержка между повторами (мс)</string>
+    <string name="loop_delay">Задержка между повторами (мс) (мин. 500)</string>
     <string name="jitter">Случайный сдвиг, px (0–20)</string>
     <string name="scale_mode">Режим координат</string>
     <string name="scale_exact">Точный (1:1)</string>

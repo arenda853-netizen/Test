@@ -297,7 +297,7 @@ class ReplayEngine @Inject constructor(
 
     private companion object {
         const val START_DELAY_MS = 1000L
-        const val MIN_LOOP_DELAY_MS = 5L
+        const val MIN_LOOP_DELAY_MS = 500L
         const val ROTATION_SETTLE_MS = 1500L
     }
 }

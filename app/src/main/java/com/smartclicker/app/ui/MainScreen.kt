@@ -168,7 +168,7 @@ fun MainScreen(repository: ScriptRepository) {
                     TextButton(enabled = name.isNotBlank(), onClick = {
                         scope.launch {
                             repository.saveScript(
-                                name.trim(), null, finished.script, emptyList(), 5, 0, ScaleMode.EXACT
+                                name.trim(), null, finished.script, emptyList(), 500, 0, ScaleMode.EXACT
                             )
                             done()
                         }
