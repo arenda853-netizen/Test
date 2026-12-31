@@ -292,7 +292,7 @@ class FloatingOverlayService : Service() {
                 scriptName = entity.name,
                 loopDelayMs = entity.loopDelayMs,
                 jitterPx = entity.jitterPx,
-                scaleMode = com.smartclicker.app.domain.model.ScaleMode.fromKey(entity.scaleMode),
+                scaleMode = entity.scaleMode,
                 targetWidth = displaySize().x,
                 targetHeight = displaySize().y,
                 listener = object : ReplayEngine.Listener {
