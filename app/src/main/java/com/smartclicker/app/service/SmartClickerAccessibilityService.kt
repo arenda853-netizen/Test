@@ -1,7 +1,11 @@
 package com.smartclicker.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import com.smartclicker.app.domain.state.AppState
+import com.smartclicker.app.domain.state.ReplayState
+import com.smartclicker.app.overlay.OverlayActions
 import com.smartclicker.app.utils.Constants
 import com.smartclicker.app.utils.Logger
 import dagger.hilt.android.AndroidEntryPoint
@@ -46,6 +50,17 @@ class SmartClickerAccessibilityService : AccessibilityService() {
                 Logger.d(Constants.TAG, "Touch interaction: ${AccessibilityEvent.eventTypeToString(event.eventType)}")
             }
         }
+    }
+
+    /** «Громкость вниз» останавливает повтор, даже когда панель пропускает касания */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN ||
+            AppState.replayState.value is ReplayState.Idle
+        ) return false
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            OverlayActions.broadcast(this, OverlayActions.ACTION_STOP_REPLAY)
+        }
+        return true
     }
 
     override fun onInterrupt() {

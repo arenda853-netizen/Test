@@ -98,6 +98,6 @@
     <string name="keep_screen_on_hint">Keep the screen on during replay.</string>
     <string name="show_panel">Show floating panel</string>
     <string name="hide_panel">Hide panel</string>
-    <string name="how_to">On the panel: tap the dot, then ● to record, ⏹ to stop, 💾 to save. Press ▶ on a script to replay; tap a script for settings and delete.</string>
+    <string name="how_to">On the panel: tap the dot, then ● to record, ⏹ to stop, 💾 to save. Press ▶ on a script to replay; tap a script for settings and delete. Volume down stops replay.</string>
     <string name="restricted_hint">If the switch is greyed out (restricted setting): open App info → ⋮ → Allow restricted settings.</string>
 </resources>

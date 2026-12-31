@@ -297,6 +297,20 @@ class FloatingWindowManager(
         }, 100)
     }
 
+    /** false = FLAG_NOT_TOUCHABLE: панель не перехватывает инжектируемый жест */
+    fun setTouchable(touchable: Boolean) {
+        val c = container ?: return
+        val params = c.layoutParams as WindowManager.LayoutParams
+        params.flags = if (touchable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        // Android 12+ пропускает касания сквозь оверлей только при alpha <= 0.8
+        params.alpha = if (touchable) 1f else 0.7f
+        runCatching { windowManager.updateViewLayout(c, params) }
+    }
+
     fun applyState(newState: PanelState) {
         state = newState
         if (newState == PanelState.RECORDING) { showCapture(); setCaptureTouchable(true) }

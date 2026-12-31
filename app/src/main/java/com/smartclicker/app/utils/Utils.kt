@@ -2,8 +2,9 @@ package com.smartclicker.app.utils
 
 import android.content.Context
 import android.graphics.Point
-import android.os.Build
+import android.hardware.display.DisplayManager
 import android.util.Log
+import android.view.Display
 import android.view.WindowManager
 
 object Constants {
@@ -12,7 +13,7 @@ object Constants {
     const val LONG_RECORDING_WARNING_MS = 10 * 60 * 1000L
     const val MAX_RECORDING_DURATION_MS = 30 * 60 * 1000L
     const val MAX_EVENTS_IN_MEMORY = 200_000
-    const val MIN_STROKE_DURATION_MS = 50L
+    const val MIN_STROKE_DURATION_MS = 100L
     const val MAX_STROKES_PER_GESTURE = 10
     const val WATCHDOG_EXTRA_MS = 1000L
     const val STATE_PREFS = "state"
@@ -28,15 +29,11 @@ object Logger {
 fun Context.windowManager(): WindowManager =
     getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
+/** Реальный размер экрана с учётом текущего поворота */
 @Suppress("DEPRECATION")
 fun Context.displaySize(): Point {
-    val wm = windowManager()
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val b = wm.maximumWindowMetrics.bounds
-        Point(b.width(), b.height())
-    } else {
-        Point().also { wm.defaultDisplay.getRealSize(it) }
-    }
+    val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+    return Point().also { display.getRealSize(it) }
 }
 
 @Suppress("DiscouragedApi", "InternalInsetResource")

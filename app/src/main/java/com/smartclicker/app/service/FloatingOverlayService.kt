@@ -293,15 +293,15 @@ class FloatingOverlayService : Service() {
                 loopDelayMs = entity.loopDelayMs,
                 jitterPx = entity.jitterPx,
                 scaleMode = entity.scaleMode,
-                targetWidth = displaySize().x,
-                targetHeight = displaySize().y,
+                screenSize = { displaySize() },
                 listener = object : ReplayEngine.Listener {
                     override fun onError(message: String) {
                         notificationHelper.showErrorNotification(
                             getString(com.smartclicker.app.R.string.replay_error), message
                         )
                     }
-                }
+                },
+                onInjecting = { injecting -> overlay?.setTouchable(!injecting) }
             )
             overlay?.applyState(FloatingWindowManager.PanelState.REPLAYING)
         }

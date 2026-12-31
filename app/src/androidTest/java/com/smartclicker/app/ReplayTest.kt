@@ -15,6 +15,8 @@ import com.smartclicker.app.overlay.FloatingWindowManager
 import com.smartclicker.app.recording.GestureRecorder
 import com.smartclicker.app.recording.ReplayEngine
 import com.smartclicker.app.service.SmartClickerAccessibilityService
+import com.smartclicker.app.utils.displaySize
+import android.content.pm.ActivityInfo
 import java.util.Collections
 import kotlin.math.cos
 import kotlin.math.sin
@@ -71,7 +73,7 @@ class ReplayTest {
         val engine = ReplayEngine(ValidateCoordinatesUseCase())
         seen.clear()
         engine.start(script, 1, "test", 20_000, 0, ScaleMode.EXACT,
-            script.screenWidth, script.screenHeight,
+            { context.displaySize() },
             object : ReplayEngine.Listener { override fun onError(message: String) = fail(message) })
         Thread.sleep(waitMs)
         runBlocking { engine.stop() }
@@ -129,6 +131,40 @@ class ReplayTest {
             event(GestureType.POINTER_UP, 1, 500f, 1200f, 700),
             event(GestureType.UP, 0, 500f, 800f, 900))), 3500)
         assertTrue("второй палец не появился: $seen", seen.any { it.pointers == 2 })
+    }
+
+    /** Старт повтора в вертикальном положении, «игра» потом уходит в горизонтальное */
+    @Test
+    fun landscapeScriptStartedInPortraitKeepsItsShape() = withProbe { scenario ->
+        val size = context.displaySize()
+        val w = maxOf(size.x, size.y)
+        val h = minOf(size.x, size.y)
+        val xs = listOf(w - 700f, w - 550f, w - 400f, w - 300f)
+        val events = xs.mapIndexed { i, x ->
+            val type = when (i) { 0 -> GestureType.DOWN; xs.lastIndex -> GestureType.UP; else -> GestureType.MOVE }
+            event(type, 0, x, h / 2f, i * 200L)
+        }
+        val script = RecordedScript(w, h, 440, events, 0, 600)
+        val engine = ReplayEngine(ValidateCoordinatesUseCase())
+        seen.clear()
+        engine.start(script, 1, "test", 20_000, 0, ScaleMode.EXACT, { context.displaySize() },
+            object : ReplayEngine.Listener { override fun onError(message: String) = fail(message) })
+        Thread.sleep(2000)
+        assertTrue("жест ушёл в вертикальный экран: $seen", seen.isEmpty())
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        // Activity пересоздаётся при повороте, поэтому проба ставится заново
+        Thread.sleep(200)
+        scenario.onActivity { activity ->
+            val view = View(activity)
+            view.setOnTouchListener { _, e ->
+                seen.add(Seen(e.actionMasked, e.pointerCount, e.rawX, e.rawY))
+                true
+            }
+            activity.setContentView(view)
+        }
+        Thread.sleep(4000)
+        runBlocking { engine.stop() }
+        assertContinuous(minMoves = 10, minSpanX = 350f)
     }
 
     /** Полный путь: свайп пальцем -> запись через оверлей -> повтор */
