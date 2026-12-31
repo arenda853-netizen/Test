@@ -15,8 +15,8 @@ android {
         applicationId = "com.smartclicker.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -32,7 +32,8 @@ android {
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        aidl = true compose = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -47,6 +48,9 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)
 

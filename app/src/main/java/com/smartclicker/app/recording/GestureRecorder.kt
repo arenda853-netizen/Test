@@ -156,6 +156,14 @@ class GestureRecorder @Inject constructor(
         )
     }
 
+    /** Касание, прочитанное напрямую с сенсора (режим Shizuku) */
+    @Synchronized
+    fun onRawTouch(type: GestureType, pointerId: Int, x: Float, y: Float, time: Long) {
+        if (!recording || paused || _events.size >= Constants.MAX_EVENTS_IN_MEMORY) return
+        val now = (time - startMs - accumulatedPauseMs).coerceAtLeast(0L)
+        _events.add(GestureEvent(type, pointerId, x, y, 1f, 1f, now))
+    }
+
     /** Остановка и сборка нормализованного сценария (иммутабельная копия) */
     @Synchronized
     fun stop(): RecordedScript? {

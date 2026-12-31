@@ -35,7 +35,9 @@ import com.smartclicker.app.domain.state.RecordingState
 import com.smartclicker.app.overlay.OverlayActions
 import com.smartclicker.app.service.FloatingOverlayService
 import com.smartclicker.app.service.SmartClickerAccessibilityService
+import com.smartclicker.app.shizuku.LiveTouchReader
 import com.smartclicker.app.utils.Constants
+import rikka.shizuku.Shizuku
 import kotlinx.coroutines.launch
 
 private fun accessibilityEnabled(context: Context): Boolean {
@@ -62,12 +64,30 @@ fun MainScreen(repository: ScriptRepository) {
     var overlay by remember { mutableStateOf(false) }
     var accessibility by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(false) }
+    var shizukuRunning by remember { mutableStateOf(false) }
+    var shizukuGranted by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Script?>(null) }
 
     fun refresh() {
         overlay = Settings.canDrawOverlays(context)
         accessibility = accessibilityEnabled(context)
         notifications = notificationsGranted(context)
+        shizukuRunning = LiveTouchReader.isRunning()
+        shizukuGranted = LiveTouchReader.isAvailable()
+    }
+    // Shizuku подключается асинхронно и отвечает на запрос разрешения через слушатели
+    DisposableEffect(Unit) {
+        val received = Shizuku.OnBinderReceivedListener { refresh() }
+        val dead = Shizuku.OnBinderDeadListener { refresh() }
+        val result = Shizuku.OnRequestPermissionResultListener { _, _ -> refresh() }
+        Shizuku.addBinderReceivedListenerSticky(received)
+        Shizuku.addBinderDeadListener(dead)
+        Shizuku.addRequestPermissionResultListener(result)
+        onDispose {
+            Shizuku.removeBinderReceivedListener(received)
+            Shizuku.removeBinderDeadListener(dead)
+            Shizuku.removeRequestPermissionResultListener(result)
+        }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
     val askNotifications = rememberLauncherForActivityResult(
@@ -104,6 +124,23 @@ fun MainScreen(repository: ScriptRepository) {
                 if (!notifications) item {
                     PermissionCard(R.string.perm_notifications_title, R.string.perm_notifications_desc) {
                         askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(stringResource(R.string.live_title), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(when {
+                                shizukuGranted -> R.string.live_ready
+                                shizukuRunning -> R.string.live_need_permission
+                                else -> R.string.live_not_running
+                            }))
+                            if (shizukuRunning && !shizukuGranted) {
+                                Button(onClick = { LiveTouchReader.requestPermission() }) {
+                                    Text(stringResource(R.string.grant))
+                                }
+                            }
+                        }
                     }
                 }
                 item {

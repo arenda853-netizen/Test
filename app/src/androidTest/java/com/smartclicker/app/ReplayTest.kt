@@ -18,6 +18,10 @@ import com.smartclicker.app.recording.GestureRecorder
 import com.smartclicker.app.recording.ReplayEngine
 import com.smartclicker.app.service.SmartClickerAccessibilityService
 import com.smartclicker.app.utils.displaySize
+import com.smartclicker.app.shizuku.LiveTouchReader
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import android.content.pm.ActivityInfo
 import java.util.Collections
 import kotlin.math.cos
@@ -219,6 +223,79 @@ class ReplayTest {
         instr.runOnMainSync { overlay.remove() }
         assertEquals("записано касаний: ${recorded.events}", 9, recorded.gestureCount)
     }
+
+    /**
+     * Настоящий Shizuku и настоящий сенсор эмулятора: палец подаётся через sendevent (ниже Android),
+     * приложение на экране обязано получить касания, а запись — увидеть их же.
+     */
+    @Test
+    fun shizukuRecordsWhileScreenStaysUsable() = withProbe {
+        if (!LiveTouchReader.isAvailable()) {
+            LiveTouchReader.requestPermission()
+            val device = UiDevice.getInstance(instr)
+            val allow = device.wait(Until.findObject(By.textContains("Allow all the time")), 10_000)
+            assertNotNull("нет диалога Shizuku", allow)
+            allow.click()
+            repeat(50) { if (!LiveTouchReader.isAvailable()) Thread.sleep(100) }
+        }
+        assertTrue("Shizuku не доступен", LiveTouchReader.isAvailable())
+        val recorder = GestureRecorder(NormalizeEventsUseCase(), CalculateDurationUseCase())
+        val size = context.displaySize()
+        lateinit var overlay: FloatingWindowManager
+        lateinit var reader: LiveTouchReader
+        instr.runOnMainSync {
+            overlay = FloatingWindowManager(context) { recorder.onTouchEvent(it) }
+            overlay.show()
+            reader = LiveTouchReader(context, { x, y -> overlay.panelContains(x, y) }, recorder::onRawTouch)
+            recorder.start(size.x, size.y, 440, object : GestureRecorder.Listener {
+                override fun onLongRecordingWarning() {}
+                override fun onAutoStop() {}
+            })
+            overlay.liveRecording = reader.start()
+            overlay.applyState(FloatingWindowManager.PanelState.RECORDING)
+        }
+        Thread.sleep(3000)
+        seen.clear()
+
+        val dev = touchDevice
+        fun ev(type: Int, code: Int, value: Int) = shell("sendevent $dev $type $code $value")
+        fun frame() = ev(0, 0, 0)
+        fun finger(slot: Int, id: Int, x: Int, y: Int) {
+            ev(3, 47, slot); ev(3, 57, id); ev(3, 53, x); ev(3, 54, y)
+        }
+        // первый палец держит стик и двигает его, второй три раза жмёт кнопку
+        finger(0, 100, 8000, 20000); ev(1, 330, 1); frame()
+        repeat(3) {
+            finger(1, 200 + it, 24000, 14000); frame()
+            ev(3, 47, 1); ev(3, 57, -1); frame()
+            ev(3, 47, 0); ev(3, 53, 9000 + it * 1000); frame()
+        }
+        ev(3, 47, 0); ev(3, 57, -1); ev(1, 330, 0); frame()
+        Thread.sleep(1500)
+        val live = seen.toList()
+        instr.runOnMainSync { reader.stop() }
+        val recorded = recorder.stop()
+        instr.runOnMainSync { overlay.remove() }
+
+        assertTrue("экран перекрыт, игра не получила касания: $live",
+            live.count { it.action == MotionEvent.ACTION_POINTER_DOWN } == 3)
+        assertNotNull("Shizuku ничего не записал", recorded)
+        assertEquals("записано: ${recorded!!.events}", 4, recorded.gestureCount)
+        val first = recorded.events.first()
+        assertEquals("X не совпадает с экраном", live.first().x, first.x, 4f)
+        assertEquals("Y не совпадает с экраном", live.first().y, first.y, 4f)
+    }
+
+    private val touchDevice: String
+        get() {
+            val dump = ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("getevent -pl"))
+                .use { String(it.readBytes()) }
+            Log.i("ReplayTest", dump.take(3000))
+            return dump.split(Regex("(?=add device \\d+:)"))
+                .filter { "ABS_MT_POSITION_X" in it && "multi_touch_1\"" in it }
+                .map { Regex("add device \\d+: (\\S+)").find(it)!!.groupValues[1] }
+                .first()
+        }
 
     /** Старт повтора в вертикальном положении, «игра» потом уходит в горизонтальное */
     @Test

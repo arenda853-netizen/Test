@@ -101,4 +101,8 @@
     <string name="how_to">On the panel: tap the dot, then ● to record, ⏹ to stop, 💾 to save. Press ▶ on a script to replay; tap a script for settings and delete. Volume down stops replay.</string>
     <string name="restricted_hint">If the switch is greyed out (restricted setting): open App info → ⋮ → Allow restricted settings.</string>
     <string name="forward_touches">Forward touches to the app while recording (some following actions may be missed)</string>
+    <string name="live_title">Non-blocking recording (Shizuku)</string>
+    <string name="live_ready">Ready ✅ The game reacts normally while recording.</string>
+    <string name="live_need_permission">Shizuku is running. Tap Allow.</string>
+    <string name="live_not_running">Shizuku is not running. Open Shizuku and tap Start. Without it recording covers the screen.</string>
 </resources>

@@ -192,6 +192,15 @@ class FloatingWindowManager(
     // ---- Слой записи: прозрачное окно на весь экран под панелью ----
 
     private var capture: View? = null
+    var liveRecording = false
+
+    fun panelContains(x: Int, y: Int): Boolean {
+        val c = container ?: return false
+        val location = IntArray(2)
+        c.getLocationOnScreen(location)
+        return x >= location[0] && x < location[0] + c.width &&
+            y >= location[1] && y < location[1] + c.height
+    }
     private val handler = Handler(Looper.getMainLooper())
     private val strokes = LinkedHashMap<Int, Path>()
     private val finished = mutableListOf<Path>()
@@ -223,7 +232,8 @@ class FloatingWindowManager(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showCapture() {
-        if (capture != null) return
+        // С Shizuku экран не перекрываем: касания читаются прямо с сенсора
+        if (liveRecording || capture != null) return
         val view = View(context)
         view.setOnTouchListener { _, event ->
             if (state == PanelState.RECORDING) {

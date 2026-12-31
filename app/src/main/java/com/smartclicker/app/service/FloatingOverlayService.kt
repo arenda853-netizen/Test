@@ -20,6 +20,7 @@ import com.smartclicker.app.overlay.FloatingWindowManager
 import com.smartclicker.app.overlay.OverlayActions
 import com.smartclicker.app.recording.GestureRecorder
 import com.smartclicker.app.recording.ReplayEngine
+import com.smartclicker.app.shizuku.LiveTouchReader
 import com.smartclicker.app.utils.Constants
 import com.smartclicker.app.utils.Logger
 import com.smartclicker.app.utils.displaySize
@@ -110,6 +111,7 @@ class FloatingOverlayService : Service() {
         if (intent?.action == ACTION_STOP_EVERYTHING) {
             serviceScope.launch {
                 replayEngine.stop()
+                touchReader.stop()
                 recorder.stop()
                 AppState.setRecording(RecordingState.Idle)
                 stopSelf()
@@ -231,6 +233,8 @@ class FloatingOverlayService : Service() {
             )
             return
         }
+        // Shizuku запущен и разрешён -> читаем сенсор и не перекрываем экран
+        overlay?.liveRecording = touchReader.start()
         val size = displaySize()
         val density = resources.displayMetrics.densityDpi
         recorder.start(size.x, size.y, density, object : GestureRecorder.Listener {
@@ -253,6 +257,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun stopRecording(save: Boolean) {
+        touchReader.stop() // сначала отпускаем прижатые пальцы
         val script = recorder.stop()
         if (save && script != null) {
             AppState.setRecording(RecordingState.Finished(script))
@@ -263,6 +268,14 @@ class FloatingOverlayService : Service() {
             overlay?.applyState(FloatingWindowManager.PanelState.IDLE)
         }
         Logger.i(Constants.TAG, "Recording stopped, save=$save")
+    }
+
+    private val touchReader by lazy {
+        LiveTouchReader(
+            this,
+            isPanel = { x, y -> overlay?.panelContains(x, y) == true },
+            onTouch = { type, id, x, y, time -> recorder.onRawTouch(type, id, x, y, time) }
+        )
     }
 
     // ---- Replay ----
