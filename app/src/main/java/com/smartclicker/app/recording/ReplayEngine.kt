@@ -211,8 +211,11 @@ class ReplayEngine @Inject constructor(
                         path.lineTo(last.first, last.second)
                     }
                     val keep = finger.up > segment.end
+                    // Android отменяет жест, если новый палец начинается в ту же 0-ю мс,
+                    // в которую продолжается уже прижатый: новый ставим на 1 мс позже
+                    val delayed = if (held.isNotEmpty() && duration > 1) 1L else 0L
                     val stroke = previous?.stroke?.continueStroke(path, 0, duration, keep)
-                        ?: GestureDescription.StrokeDescription(path, 0, duration, keep).also {
+                        ?: GestureDescription.StrokeDescription(path, delayed, duration - delayed, keep).also {
                             val (x, y) = map(finger, finger.down)
                             val (ex, ey) = map(finger, finger.up)
                             Logger.d(
@@ -225,10 +228,11 @@ class ReplayEngine @Inject constructor(
                     if (keep) next[finger] = Held(stroke, last.first, last.second)
                 }
                 withContext(Dispatchers.Main) { onInjecting(true) }
-                val ok = inject(builder.build(), duration)
+                // Запоминаем до отправки: «Стоп» во время отрезка должен отпустить именно эти штрихи
                 held.clear()
+                held.putAll(next)
                 // При отмене система сама поднимает пальцы: следующий отрезок начнёт их заново
-                if (ok) held.putAll(next)
+                if (!inject(builder.build(), duration)) held.clear()
                 if (held.isEmpty()) withContext(Dispatchers.Main) { onInjecting(false) }
             }
         } finally {
