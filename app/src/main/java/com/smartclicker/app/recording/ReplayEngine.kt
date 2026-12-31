@@ -20,6 +20,7 @@ import com.smartclicker.app.utils.Logger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -165,7 +166,8 @@ class ReplayEngine @Inject constructor(
                 if (scaleMode == ScaleMode.JITTER) coordinateValidator.jitter(0f, 0f, jitterPx, Random)
                 else 0f to 0f
             }
-            return coordinateValidator.clamp(sx + dx, sy + dy, size.x, size.y)
+            val (cx, cy) = coordinateValidator.clamp(sx + dx, sy + dy, size.x, size.y)
+            return cx.roundToInt().toFloat() to cy.roundToInt().toFloat()
         }
 
         try {
@@ -193,10 +195,20 @@ class ReplayEngine @Inject constructor(
                     path.moveTo(last.first, last.second)
                     val times = finger.points.map { it.timeMs }
                         .filter { it > segment.start && it < segment.end } + segment.end
+                    var moved = false
                     for (t in times) {
                         val point = map(finger, t)
-                        if (point != last) path.lineTo(point.first, point.second)
+                        if (point != last) {
+                            path.lineTo(point.first, point.second)
+                            moved = true
+                        }
                         last = point
+                    }
+                    // Путь нулевой длины система не умеет продолжать: дрожь в 1 пиксель
+                    if (!moved) {
+                        val x = if (last.first % 2f == 0f) last.first + 1f else last.first - 1f
+                        last = x.coerceAtLeast(0f) to last.second
+                        path.lineTo(last.first, last.second)
                     }
                     val keep = finger.up > segment.end
                     val stroke = previous?.stroke?.continueStroke(path, 0, duration, keep)
@@ -224,7 +236,7 @@ class ReplayEngine @Inject constructor(
             if (held.isNotEmpty()) withContext(NonCancellable) {
                 val builder = GestureDescription.Builder()
                 held.values.forEach {
-                    val path = Path().apply { moveTo(it.x, it.y) }
+                    val path = Path().apply { moveTo(it.x, it.y); lineTo(it.x + 1f, it.y) }
                     builder.addStroke(it.stroke.continueStroke(path, 0, 1, false))
                 }
                 inject(builder.build(), 1)
