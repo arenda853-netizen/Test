@@ -33,7 +33,9 @@ android {
     }
 
     buildFeatures {
-        aidl = true compose = true }
+        aidl = true
+        compose = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
