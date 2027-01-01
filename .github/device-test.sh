@@ -1,5 +1,10 @@
 #!/bin/bash
 set -x
+# Только для теста: разрешаем sendevent изображать палец на сенсоре эмулятора
+adb root && adb wait-for-device
+adb shell 'setenforce 0; chmod 666 /dev/input/event*'
+adb unroot && adb wait-for-device
+sleep 3
 # Настоящий Shizuku на эмуляторе: ставим и запускаем с правами shell
 gh release download -R RikkaApps/Shizuku -p '*.apk' -D /tmp/shizuku
 adb install -g /tmp/shizuku/*.apk
