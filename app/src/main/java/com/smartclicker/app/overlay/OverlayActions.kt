@@ -14,6 +14,8 @@ object OverlayActions {
     const val ACTION_PAUSE_REPLAY = P + "PAUSE_REPLAY"
     const val ACTION_RESUME_REPLAY = P + "RESUME_REPLAY"
     const val ACTION_STOP_REPLAY = P + "STOP_REPLAY"
+    const val ACTION_PLAY_SELECTED = P + "PLAY_SELECTED"
+    const val ACTION_NEXT_SCRIPT = P + "NEXT_SCRIPT"
     const val EXTRA_SCRIPT_ID = "script_id"
 
     fun broadcast(context: Context, action: String) {

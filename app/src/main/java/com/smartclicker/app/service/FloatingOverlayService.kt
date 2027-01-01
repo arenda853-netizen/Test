@@ -10,7 +10,11 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.smartclicker.app.R
+import com.smartclicker.app.domain.model.ScaleMode
+import com.smartclicker.app.domain.model.Script
 import com.smartclicker.app.data.repository.ScriptRepository
 import com.smartclicker.app.domain.state.AppState
 import com.smartclicker.app.domain.state.RecordingState
@@ -51,6 +55,7 @@ import kotlinx.coroutines.launch
 class FloatingOverlayService : Service() {
 
     companion object {
+        private const val KEY_COUNTER = "record_counter"
         const val ACTION_STOP_EVERYTHING = "com.smartclicker.app.action.STOP_EVERYTHING"
 
         /** Единственный легальный способ старта из Activity (Android 12+) */
@@ -73,6 +78,8 @@ class FloatingOverlayService : Service() {
     private var overlay: FloatingWindowManager? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var controlReceiver: BroadcastReceiver? = null
+    private var scripts: List<Script> = emptyList()
+    private var selectedId = -1L
 
     // ---- Lifecycle ----
 
@@ -156,6 +163,8 @@ class FloatingOverlayService : Service() {
     private fun registerControlReceiver() {
         val filter = IntentFilter().apply {
             addAction(OverlayActions.ACTION_START_RECORDING)
+            addAction(OverlayActions.ACTION_PLAY_SELECTED)
+            addAction(OverlayActions.ACTION_NEXT_SCRIPT)
             addAction(OverlayActions.ACTION_PAUSE_RECORDING)
             addAction(OverlayActions.ACTION_RESUME_RECORDING)
             addAction(OverlayActions.ACTION_STOP_RECORDING)
@@ -182,6 +191,12 @@ class FloatingOverlayService : Service() {
     private fun handleAction(action: String?, scriptId: Long) {
         when (action) {
             OverlayActions.ACTION_START_RECORDING -> startRecording()
+            OverlayActions.ACTION_PLAY_SELECTED ->
+                if (selectedId >= 0) startReplay(selectedId) else toast(R.string.no_records)
+            OverlayActions.ACTION_NEXT_SCRIPT -> if (scripts.isNotEmpty()) {
+                val next = (scripts.indexOfFirst { it.id == selectedId } + 1) % scripts.size
+                select(scripts[next].id)
+            }
             OverlayActions.ACTION_PAUSE_RECORDING -> {
                 recorder.pause()
                 AppState.setRecording(
@@ -226,13 +241,13 @@ class FloatingOverlayService : Service() {
     // ---- Recording ----
 
     private fun startRecording() {
+        if (recorder.isRecording()) return
         if (!SmartClickerAccessibilityService.isServiceEnabled()) {
             Logger.e(Constants.TAG, "Cannot record: accessibility service disabled")
-            notificationHelper.showErrorNotification(
-                getString(com.smartclicker.app.R.string.error_service_not_enabled), ""
-            )
+            toast(R.string.error_service_not_enabled)
             return
         }
+        replayEngine.let { if (it.isRunning) return }
         // Shizuku запущен и разрешён -> читаем сенсор и не перекрываем экран
         overlay?.liveRecording = touchReader.start()
         val size = displaySize()
@@ -254,20 +269,51 @@ class FloatingOverlayService : Service() {
         AppState.setRecordingSeconds(0)
         overlay?.applyState(FloatingWindowManager.PanelState.RECORDING)
         Logger.i(Constants.TAG, "Recording started")
+        if (overlay?.liveRecording == true) watchShizuku()    }
+
+    /** Shizuku не ответил -> честно переходим на обычную запись, а не пишем пустоту */
+    private fun watchShizuku() = serviceScope.launch {
+        delay(2500)
+        if (recorder.isRecording() && overlay?.liveRecording == true && !touchReader.ready) {
+            touchReader.stop()
+            overlay?.liveRecording = false
+            overlay?.applyState(FloatingWindowManager.PanelState.RECORDING)
+            toast(R.string.shizuku_failed)
+        }
     }
 
+    /** ⏹ сразу сохраняет запись под именем «Запись #N»: из игры выходить не нужно */
     private fun stopRecording(save: Boolean) {
         touchReader.stop() // сначала отпускаем прижатые пальцы
         val script = recorder.stop()
-        if (save && script != null) {
-            AppState.setRecording(RecordingState.Finished(script))
-            overlay?.applyState(FloatingWindowManager.PanelState.READY_TO_SAVE)
-        } else {
-            AppState.setRecording(RecordingState.Idle)
-            AppState.setRecordingSeconds(0)
-            overlay?.applyState(FloatingWindowManager.PanelState.IDLE)
+        AppState.setRecording(RecordingState.Idle)
+        AppState.setRecordingSeconds(0)
+        overlay?.applyState(FloatingWindowManager.PanelState.IDLE)
+        if (save) {
+            if (script == null) {
+                toast(R.string.nothing_recorded)
+            } else serviceScope.launch {
+                val prefs = getSharedPreferences(Constants.STATE_PREFS, Context.MODE_PRIVATE)
+                val number = prefs.getInt(KEY_COUNTER, 0) + 1
+                prefs.edit().putInt(KEY_COUNTER, number).apply()
+                val name = getString(R.string.record_name, number)
+                selectedId = repository.saveScript(
+                    name, null, script, emptyList(), 500, 0, ScaleMode.EXACT
+                )
+                overlay?.setSelected(name)
+                Toast.makeText(
+                    this@FloatingOverlayService, getString(R.string.saved_as, name), Toast.LENGTH_SHORT
+                ).show()
+            }
         }
         Logger.i(Constants.TAG, "Recording stopped, save=$save")
+    }
+
+    private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    private fun select(id: Long) {
+        selectedId = id
+        overlay?.setSelected(scripts.firstOrNull { it.id == id }?.name)
     }
 
     private val touchReader by lazy {
@@ -323,6 +369,13 @@ class FloatingOverlayService : Service() {
     // ---- State: collectors & persistence ----
 
     private fun startStateCollectors() {
+        // Список записей для кнопок ▶ и ⇄ на панели (новые первыми)
+        serviceScope.launch {
+            repository.observeScripts().collectLatest { list ->
+                scripts = list.sortedByDescending { it.createdAt }
+                select(scripts.firstOrNull { it.id == selectedId }?.id ?: scripts.firstOrNull()?.id ?: -1L)
+            }
+        }
         // Таймер записи
         serviceScope.launch {
             while (isActive) {

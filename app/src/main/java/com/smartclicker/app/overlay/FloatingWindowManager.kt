@@ -50,7 +50,10 @@ class FloatingWindowManager(
     private var windowManager: WindowManager = context.windowManager()
     private var container: LinearLayout? = null
     private var state = PanelState.IDLE
-    private var collapsed = true
+    private var collapsed = false
+    private var btnNext: TextView? = null
+    private var btnApp: TextView? = null
+    private var selectedName: String? = null
 
     // Позиция и drag
     private var lastTouchX = 0f
@@ -117,6 +120,10 @@ class FloatingWindowManager(
         }
         btnLeft = buttonView("⏸")
         btnRight = buttonView("⏹")
+        btnNext = buttonView("⇄").apply {
+            setOnClickListener { OverlayActions.broadcast(context, OverlayActions.ACTION_NEXT_SCRIPT) }
+        }
+        btnApp = buttonView("☰").apply { setOnClickListener { openApp() } }
 
         container!!.addView(statusDot)
         expandedContent!!.addView(texts)
@@ -124,6 +131,8 @@ class FloatingWindowManager(
             orientation = LinearLayout.HORIZONTAL
             addView(btnLeft)
             addView(btnRight)
+            addView(btnNext)
+            addView(btnApp)
         }
         expandedContent!!.addView(buttons)
         container!!.addView(expandedContent)
@@ -161,7 +170,7 @@ class FloatingWindowManager(
         val params = buildParams(sizePx)
         try {
             windowManager.addView(container, params)
-            setCollapsed(true)
+            setCollapsed(false)
             applyState(PanelState.IDLE)
             Logger.i(com.smartclicker.app.utils.Constants.TAG, "Overlay panel shown")
         } catch (t: Throwable) {
@@ -330,17 +339,22 @@ class FloatingWindowManager(
         else if (newState != PanelState.RECORDING_PAUSED) hideCapture()
         else setCaptureTouchable(false) // на паузе касания идут прямо в приложение
         if (container == null) return
+        val idle = if (newState == PanelState.IDLE) View.VISIBLE else View.GONE
+        btnNext?.visibility = idle
+        btnApp?.visibility = idle
         when (newState) {
             PanelState.IDLE -> {
                 statusDot?.background = circleDrawable(Color.GRAY)
                 titleView?.text = context.getString(R.string.status_idle)
-                subtitleView?.text = ""
+                subtitleView?.text = selectedName ?: context.getString(R.string.no_records)
                 btnLeft?.text = "●"
-                btnRight?.text = "☰"
+                btnRight?.text = "▶"
                 btnLeft?.setOnClickListener {
                     OverlayActions.broadcast(context, OverlayActions.ACTION_START_RECORDING)
                 }
-                btnRight?.setOnClickListener { openApp() }
+                btnRight?.setOnClickListener {
+                    OverlayActions.broadcast(context, OverlayActions.ACTION_PLAY_SELECTED)
+                }
                 setCollapsed(collapsed)
             }
             PanelState.RECORDING -> {
@@ -407,6 +421,14 @@ class FloatingWindowManager(
                     OverlayActions.broadcast(context, OverlayActions.ACTION_STOP_REPLAY)
                 }
             }
+        }
+    }
+
+    /** Название записи, которую запустит ▶ */
+    fun setSelected(name: String?) {
+        selectedName = name
+        if (state == PanelState.IDLE) {
+            subtitleView?.text = name ?: context.getString(R.string.no_records)
         }
     }
 

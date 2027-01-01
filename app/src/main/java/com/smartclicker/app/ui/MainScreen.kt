@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -30,8 +31,6 @@ import com.smartclicker.app.R
 import com.smartclicker.app.data.repository.ScriptRepository
 import com.smartclicker.app.domain.model.ScaleMode
 import com.smartclicker.app.domain.model.Script
-import com.smartclicker.app.domain.state.AppState
-import com.smartclicker.app.domain.state.RecordingState
 import com.smartclicker.app.overlay.OverlayActions
 import com.smartclicker.app.service.FloatingOverlayService
 import com.smartclicker.app.service.SmartClickerAccessibilityService
@@ -59,7 +58,6 @@ fun MainScreen(repository: ScriptRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scripts by repository.observeScripts().collectAsStateWithLifecycle(emptyList())
-    val recording by AppState.recordingState.collectAsStateWithLifecycle()
 
     var overlay by remember { mutableStateOf(false) }
     var accessibility by remember { mutableStateOf(false) }
@@ -144,10 +142,21 @@ fun MainScreen(repository: ScriptRepository) {
                     }
                 }
                 item {
+                    // Кнопка всегда нажимается: если чего-то не хватает, ведёт в нужные настройки
                     Button(
-                        enabled = ready,
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { FloatingOverlayService.start(context) }
+                        onClick = {
+                            when {
+                                !overlay -> context.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appUri)
+                                )
+                                !accessibility -> {
+                                    Toast.makeText(context, R.string.error_service_not_enabled, Toast.LENGTH_LONG).show()
+                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                }
+                                else -> FloatingOverlayService.start(context)
+                            }
+                        }
                     ) { Text(stringResource(R.string.show_panel)) }
                     OutlinedButton(
                         modifier = Modifier.fillMaxWidth(),
@@ -187,32 +196,6 @@ fun MainScreen(repository: ScriptRepository) {
                     }
                 }
             }
-        }
-
-        (recording as? RecordingState.Finished)?.let { finished ->
-            var name by remember(finished) { mutableStateOf("") }
-            fun done() {
-                AppState.setRecording(RecordingState.Idle)
-                OverlayActions.broadcast(context, OverlayActions.ACTION_DISCARD_RECORDING)
-            }
-            AlertDialog(
-                onDismissRequest = {},
-                title = { Text(stringResource(R.string.save_dialog_title)) },
-                text = {
-                    OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.script_name)) })
-                },
-                confirmButton = {
-                    TextButton(enabled = name.isNotBlank(), onClick = {
-                        scope.launch {
-                            repository.saveScript(
-                                name.trim(), null, finished.script, emptyList(), 500, 0, ScaleMode.EXACT
-                            )
-                            done()
-                        }
-                    }) { Text(stringResource(R.string.save)) }
-                },
-                dismissButton = { TextButton(onClick = { done() }) { Text(stringResource(R.string.delete)) } }
-            )
         }
 
         selected?.let { script ->

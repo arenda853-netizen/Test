@@ -98,11 +98,16 @@
     <string name="keep_screen_on_hint">Во время повтора не выключайте экран.</string>
     <string name="show_panel">Показать плавающую панель</string>
     <string name="hide_panel">Убрать панель</string>
-    <string name="how_to">На панели: нажмите на кружок, затем ● — запись, ⏹ — стоп, 💾 — сохранить. Запуск повтора — кнопкой ▶ у сценария, настройки и удаление — нажатием на сценарий. Остановить повтор: кнопка «Громкость вниз».</string>
     <string name="restricted_hint">Если переключатель серый («Ограниченные настройки»): откройте сведения о приложении → ⋮ → «Разрешить ограниченные настройки».</string>
     <string name="forward_touches">Передавать касания в игру во время записи (часть следующих действий может не записаться)</string>
     <string name="live_title">Запись без блокировки экрана (Shizuku)</string>
     <string name="live_ready">Готово ✅ Во время записи игра реагирует как обычно.</string>
     <string name="live_need_permission">Shizuku запущен. Нажмите «Разрешить».</string>
     <string name="live_not_running">Shizuku не запущен. Откройте Shizuku и нажмите «Запустить». Без него запись перекрывает экран.</string>
+    <string name="record_name">Запись #%d</string>
+    <string name="saved_as">Сохранено: %s</string>
+    <string name="nothing_recorded">Ничего не записано</string>
+    <string name="no_records">Нет записей</string>
+    <string name="shizuku_failed">Shizuku не отвечает. Записываю обычным способом (экран перекрыт).</string>
+    <string name="how_to">На панели: ● — запись, ⏹ — стоп (сохраняется сама как «Запись #N»), ▶ — повтор, ⇄ — выбрать другую запись. Остановить повтор: «Громкость вниз». Настройки и удаление — нажатием на запись здесь.</string>
 </resources>

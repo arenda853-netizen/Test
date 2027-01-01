@@ -49,6 +49,9 @@ class LiveTouchReader(
     private val handler = Handler(Looper.getMainLooper())
     private var service: IInputService? = null
     private var running = false
+    /** true, когда сенсор реально открыт и читается */
+    var ready = false
+        private set
     private var generation = 0
     private val pipes = mutableListOf<ParcelFileDescriptor>()
     private val slots = HashMap<String, Slot>()
@@ -76,6 +79,7 @@ class LiveTouchReader(
     fun start(): Boolean {
         if (!isAvailable()) return false
         running = true
+        ready = false
         slots.clear()
         return runCatching {
             if (service != null) listen() else Shizuku.bindUserService(args, connection)
@@ -113,6 +117,7 @@ class LiveTouchReader(
                 pipes.add(pipe)
                 read(device, pipe, size, current)
             }
+            ready = devices.isNotEmpty()
             Logger.i(Constants.TAG, "Live recording from ${devices.map { it.path }}")
         }.onFailure { Logger.e(Constants.TAG, "Live recording failed", it) }
     }
