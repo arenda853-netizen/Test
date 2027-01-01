@@ -269,6 +269,7 @@ class ReplayTest {
         fun frame() = ev(0, 0, 0)
         fun finger(slot: Int, id: Int, x: Int, y: Int) {
             ev(3, 47, slot); ev(3, 57, id); ev(3, 53, x); ev(3, 54, y)
+            ev(3, 48, 20); ev(3, 58, 500) // без давления Android считает палец «парящим»
         }
         // первый палец держит стик и двигает его, второй три раза жмёт кнопку
         finger(0, 100, 8000, 20000); ev(1, 330, 1); frame()
@@ -284,6 +285,7 @@ class ReplayTest {
         val recorded = recorder.stop()
         instr.runOnMainSync { overlay.remove() }
 
+        Log.i("ReplayTest", "live=$live recorded=${recorded?.events}")
         assertTrue("экран перекрыт, игра не получила касания: $live",
             live.count { it.action == MotionEvent.ACTION_POINTER_DOWN } == 3)
         assertNotNull("Shizuku ничего не записал", recorded)
